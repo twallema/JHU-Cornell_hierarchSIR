@@ -28,6 +28,9 @@ get_script_dir <- function() {
 script_dir <- get_script_dir()
 df <- read_csv(file.path(script_dir, "accuracy.csv"))
 
+# exclude a season
+df <- df[!df$season == "2014-2015", ]
+
 # extract number of strains
 data <- df %>%
   mutate(
@@ -534,6 +537,6 @@ shapley_final <- shapley_final %>%
 
 write.csv(
   shapley_final,
-  file = file.path(script_dir, "shapley_values_relative_WIS_nsGRW.csv"),
+  file = file.path(script_dir, "results/shapley_values_relative_WIS_nsGRW.csv"),
   row.names = FALSE
 )

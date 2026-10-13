@@ -1,0 +1,57 @@
+> # build linear mixed effects model
+> m_additive <- lmer(
++   log_WIS ~ 
++     model +
++     immunity_linking + 
++     ED_visits + 
++     ED_visits * model + 
++     (1 | reference_date), 
++   data = df_filtered,
++   REML = TRUE
++ )
+> 
+> # Conditional and marginal R2
+> r2_nakagawa(m_additive)
+# R2 for Mixed Models
+
+  Conditional R2: 0.739
+     Marginal R2: 0.001
+> 
+> # print coefficients (of m1)
+> summary(m_additive)
+Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']
+Formula: log_WIS ~ model + immunity_linking + ED_visits + ED_visits *      model + (1 | reference_date)
+   Data: df_filtered
+
+REML criterion at convergence: 14246.3
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-3.6525 -0.6176 -0.0139  0.6409  2.9058 
+
+Random effects:
+ Groups         Name        Variance Std.Dev.
+ reference_date (Intercept) 1.1495   1.0721  
+ Residual                   0.4074   0.6383  
+Number of obs: 6960, groups:  reference_date, 145
+
+Fixed effects:
+                            Estimate Std. Error         df t value Pr(>|t|)    
+(Intercept)                3.681e+00  9.131e-02  1.569e+02  40.317  < 2e-16 ***
+modelSIR-2S               -9.468e-02  2.650e-02  6.809e+03  -3.572 0.000356 ***
+modelSIR-3S               -9.858e-02  2.650e-02  6.809e+03  -3.720 0.000201 ***
+immunity_linkingTRUE       7.153e-03  1.530e-02  6.809e+03   0.467 0.640193    
+ED_visitsTRUE             -7.611e-02  2.650e-02  6.809e+03  -2.872 0.004095 ** 
+modelSIR-2S:ED_visitsTRUE  4.579e-02  3.748e-02  6.809e+03   1.222 0.221906    
+modelSIR-3S:ED_visitsTRUE  5.788e-02  3.748e-02  6.809e+03   1.544 0.122585    
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) mdSIR-2S mdSIR-3S i_TRUE ED_TRU mSIR-2S:
+modelSIR-2S -0.145                                         
+modelSIR-3S -0.145  0.500                                  
+immnty_TRUE -0.084  0.000    0.000                         
+ED_vstsTRUE -0.145  0.500    0.500    0.000                
+mSIR-2S:ED_  0.103 -0.707   -0.354    0.000 -0.707         
+mSIR-3S:ED_  0.103 -0.354   -0.707    0.000 -0.707  0.500 

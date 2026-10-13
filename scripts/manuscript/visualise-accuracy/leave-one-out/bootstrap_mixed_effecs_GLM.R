@@ -31,7 +31,11 @@ get_script_dir <- function() {
 script_dir <- get_script_dir()
 df <- read_csv(file.path(script_dir, "accuracy.csv"))
 
-# df[!df$season == "2014-2015", ]
+# exclude a season
+# df <- df[!df$season == "2015-2016", ]
+
+# run for only one horizon at a time
+# df <- df[df$horizon == 3, ]
 
 
 ######################################
@@ -109,63 +113,67 @@ boot_tbl_out <- bind_rows(boot_tbl_nonstat, boot_tbl_stat) %>%
 # Save output
 write.csv(
   boot_tbl_out,
-  file = file.path(script_dir, "bootstrapped_relative_WIS.csv"),
+  file = file.path(script_dir, "results/bootstrapped_relative_WIS.csv"),
   row.names = FALSE
 )
 
-# Visualise output
-selected_baseline <- "nonstationary"  # or "stationary"
-p <- ggplot(
-  boot_tbl_out %>% 
-    filter(informed == TRUE, baseline == selected_baseline),
-  aes(x = model, y = geom_mean_rel_WIS, color = ED_visits)
-) +
-  geom_point(position = position_dodge(width = 0.5), size = 3) +
-  geom_errorbar(
-    aes(ymin = lower_95, ymax = upper_95),
-    width = 0.2,
-    position = position_dodge(width = 0.5)
-  ) +
-  facet_wrap(
-    ~ immunity_linking,
-    labeller = labeller(
-      immunity_linking = c(
-        "FALSE" = "(a) No immunity chaining",
-        "TRUE"  = "(b) Immunity chaining"
-      )
-    )
-  ) +
-  theme_minimal(base_size = 14) +
-  labs(
-    y = paste0(
-      "Rel. WIS (", 
-      ifelse(selected_baseline == "nonstationary", 
-             "nsGRW", 
-             "sGRW"),
-      ")"
-    ),
-    x = "No. Strains Represented",
-    color = "ED visits"
-  ) +
-  scale_x_discrete(
-    labels = c(
-      "SIR-1S" = "1",
-      "SIR-2S" = "2",
-      "SIR-3S" = "3"
-    )
-  ) +
-  scale_color_brewer(palette = "Set1")
+# Visualise output across baselines
+baselines <- c("nonstationary", "stationary")
 
-ggsave(
-  filename = file.path(
-    script_dir, 
-    paste0("WIS_comparison_", selected_baseline, ".pdf")
-  ),
-  plot = p,
-  width = 8.3,
-  height = 11.7 / 4,
-  units = "in"
-)
+for (selected_baseline in baselines) {
+  
+  p <- ggplot(
+    boot_tbl_out %>% 
+      filter(informed == TRUE, baseline == selected_baseline),
+    aes(x = model, y = geom_mean_rel_WIS, color = ED_visits)
+  ) +
+    geom_point(position = position_dodge(width = 0.5), size = 3) +
+    geom_errorbar(
+      aes(ymin = lower_95, ymax = upper_95),
+      width = 0.2,
+      position = position_dodge(width = 0.5)
+    ) +
+    facet_wrap(
+      ~ immunity_linking,
+      labeller = labeller(
+        immunity_linking = c(
+          "FALSE" = "(a) No immunity chaining",
+          "TRUE"  = "(b) Immunity chaining"
+        )
+      )
+    ) +
+    theme_minimal(base_size = 14) +
+    labs(
+      y = paste0(
+        "Rel. WIS (", 
+        ifelse(selected_baseline == "nonstationary", 
+               "nsGRW", 
+               "sGRW"),
+        ")"
+      ),
+      x = "No. Strains Represented",
+      color = "ED visits"
+    ) +
+    scale_x_discrete(
+      labels = c(
+        "SIR-1S" = "1",
+        "SIR-2S" = "2",
+        "SIR-3S" = "3"
+      )
+    ) +
+    scale_color_brewer(palette = "Set1")
+  
+  ggsave(
+    filename = file.path(
+      script_dir, 
+      paste0("results/WIS_comparison_", selected_baseline, ".pdf")
+    ),
+    plot = p,
+    width = 8.3,
+    height = 11.7 / 4,
+    units = "in"
+  )
+}
 
 #############################################
 ## Prove informed==FALSE << informed==TRUE ##
@@ -209,9 +217,12 @@ result <- tibble(
   lower = (exp(ci[1]) - 1) * 100,
   upper = (exp(ci[2]) - 1) * 100
 )
-result
 
-# no need to prove statistical significance here
+result <- result %>% 
+  mutate(p_value = mean(boot_log_diff >= 0))
+
+result <- result %>% 
+  mutate(contrast = "informed vs. uniformed")
 
 ############################################################
 ## Prove immunity linking doesn't work for informed==TRUE ##
@@ -254,7 +265,7 @@ boot_log_diff <- replicate(
 
 # report results (percent change relative to FALSE)
 ci <- quantile(boot_log_diff, c(0.025, 0.975))
-result <- tibble(
+res <- tibble(
   log_ratio = mean(boot_log_diff),
   lower_log = ci[1],
   upper_log = ci[2],
@@ -262,11 +273,16 @@ result <- tibble(
   lower = (exp(ci[1]) - 1) * 100,
   upper = (exp(ci[2]) - 1) * 100
 )
-result
 
-# one-sided p-value: prob that immunity linking is better (log_diff < 0)
-p_value <- mean(boot_log_diff <= 0)
-p_value
+res <- res %>% 
+  mutate(p_value = mean(boot_log_diff <= 0))
+
+res <- res %>% 
+  mutate(contrast = "immunity chaining Y/N | informed")
+
+# merge with first bootstrap
+result <- bind_rows(result, res)
+
 
 ##########################################################################
 ## Prove ED_visits works for informed==TRUE and immunity_linking==FALSE ##
@@ -305,19 +321,24 @@ boot_log_diff <- replicate(
 
 # report results
 ci <- quantile(boot_log_diff, c(0.025, 0.975))
-result <- tibble(
+res <- tibble(
   log_ratio = mean(boot_log_diff),
   lower_log = ci[1],
   upper_log = ci[2],
-  ratio = (exp(mean(boot_log_diff))-1)*100,
+  diff_percent = (exp(mean(boot_log_diff))-1)*100,
   lower = (exp(ci[1])-1)*100,
   upper = (exp(ci[2])-1)*100
 )
-result
 
-# p-value
-p_value <- mean(boot_log_diff >= 0)
-p_value
+res <- res %>% 
+  mutate(p_value = mean(boot_log_diff >= 0))
+
+res <- res %>% 
+  mutate(contrast = "ED visits Y/N | informed, immunity linking N")
+
+# merge with first bootstrap
+result <- bind_rows(result, res)
+
 
 ###############################################################################
 ## Find out if ED_visits works for informed==TRUE and immunity_linking==TRUE ##
@@ -356,90 +377,138 @@ boot_log_diff <- replicate(
 
 # report results
 ci <- quantile(boot_log_diff, c(0.025, 0.975))
-result <- tibble(
+res <- tibble(
   log_ratio = mean(boot_log_diff),
   lower_log = ci[1],
   upper_log = ci[2],
-  ratio = (exp(mean(boot_log_diff))-1)*100,
+  diff_percent = (exp(mean(boot_log_diff))-1)*100,
   lower = (exp(ci[1])-1)*100,
   upper = (exp(ci[2])-1)*100
 )
-result
 
-# p-value
-p_value <- mean(boot_log_diff >= 0)
-p_value
+res <- res %>% 
+  mutate(p_value = mean(boot_log_diff >= 0))
+
+res <- res %>% 
+  mutate(contrast = "ED visits Y/N | informed, immunity linking Y")
+
+# merge with first bootstrap
+result <- bind_rows(result, res)
+
 
 ##################################################################################################
 ## Prove SIR-1S < SIR-2S < SIR-3S for informed==TRUE, immunity_linking==FALSE, ED_visits==FALSE ##
 ## Prove SIR-1S < SIR-2S = SIR-3S for informed==TRUE, immunity_linking==FALSE, ED_visits==TRUE  ##
 ##################################################################################################
 
-# compute paired difference between models (1 on 2, 1 on 3, 2 on 3) (change ED_visits==FALSE/TRUE)
-paired_models <- df %>%
-  filter(
-    informed == TRUE,
-    immunity_linking == FALSE,
-    ED_visits == FALSE,
-  ) %>%
-  group_by(reference_date, model) %>%
-  summarise(
-    log_gm_WIS = mean(log(WIS), na.rm = TRUE),
-    .groups = "drop"
-  ) %>%
-  pivot_wider(
-    names_from = model,
-    values_from = log_gm_WIS
-  ) %>%
-  drop_na()
 
-# compute differences
-paired_models <- paired_models %>%
-  mutate(
-    diff_1v2 = `SIR-1S` - `SIR-2S`,
-    diff_1v3 = `SIR-1S` - `SIR-3S`,
-    diff_2v3 = `SIR-2S` - `SIR-3S`
+# Define the ED_visits values to loop over
+ed_visits_values <- c(TRUE, FALSE)
+all_results <- list()
+
+for (ed_val in ed_visits_values) {
+  
+  # 1. Filter data for the current ED_visits value
+  paired_models <- df %>%
+    filter(
+      informed == TRUE,
+      immunity_linking == FALSE,
+      ED_visits == ed_val
+    ) %>%
+    group_by(reference_date, model) %>%
+    summarise(
+      log_gm_WIS = mean(log(WIS), na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    pivot_wider(
+      names_from = model,
+      values_from = log_gm_WIS
+    ) %>%
+    drop_na()
+  
+  # 2. Compute paired differences
+  paired_models <- paired_models %>%
+    mutate(
+      diff_1v2 = `SIR-1S` - `SIR-2S`,
+      diff_1v3 = `SIR-1S` - `SIR-3S`,
+      diff_2v3 = `SIR-2S` - `SIR-3S`
+    )
+  
+  # 3. Perform paired bootstrap
+  B <- 10000
+  boot_contrasts <- replicate(
+    B,
+    {
+      idx <- sample(seq_len(nrow(paired_models)), replace = TRUE)
+      colMeans(paired_models[idx, c("diff_1v2", "diff_1v3", "diff_2v3")])
+    }
   )
-
-# perform paired bootstrap
-B <- 10000
-boot_contrasts <- replicate(
-  B,
-  {
-    idx <- sample(seq_len(nrow(paired_models)), replace = TRUE)
-    colMeans(paired_models[idx, c("diff_1v2", "diff_1v3", "diff_2v3")])
+  boot_contrasts <- t(boot_contrasts)
+  
+  # Helper function to summarize contrasts
+  summarise_contrast <- function(x) {
+    tibble(
+      log_ratio = mean(x),
+      lower_log = quantile(x, 0.025),
+      upper_log = quantile(x, 0.975),
+      diff_percent = (exp(mean(x)) - 1) * 100,
+      lower = (exp(quantile(x, 0.025)) - 1) * 100,
+      upper = (exp(quantile(x, 0.975)) - 1) * 100
+    )
   }
-)
-boot_contrasts <- t(boot_contrasts)
-
-# transform to regular domain
-summarise_contrast <- function(x) {
-  tibble(
-    log_ratio = mean(x),
-    lower_log = quantile(x, 0.025),
-    upper_log = quantile(x, 0.975),
-    percentage_difference = (exp(mean(x))-1)*100,
-    lower = (exp(quantile(x, 0.025))-1)*100,
-    upper = (exp(quantile(x, 0.975))-1)*100
+  
+  res <- bind_rows(
+    summarise_contrast(boot_contrasts[, "diff_1v2"]) %>% mutate(contrast = "SIR-1S / SIR-2S"),
+    summarise_contrast(boot_contrasts[, "diff_1v3"]) %>% mutate(contrast = "SIR-1S / SIR-3S"),
+    summarise_contrast(boot_contrasts[, "diff_2v3"]) %>% mutate(contrast = "SIR-2S / SIR-3S")
   )
+  
+  # 4. Compute p-values
+  pvals <- tibble(
+    p_value = c(
+      mean(boot_contrasts[, "diff_1v2"] <= 0),
+      mean(boot_contrasts[, "diff_1v3"] <= 0),
+      mean(boot_contrasts[, "diff_2v3"] <= 0)
+    ),
+    contrast = c("SIR-1S / SIR-2S", "SIR-1S / SIR-3S", "SIR-2S / SIR-3S")
+  )
+  
+  # Determine "Y" or "N" for the label string
+  ed_label_str <- ifelse(ed_val, "Y", "N")
+  
+  # 5. Combine and annotate with the ED_visits metadata
+  iteration_result <- left_join(res, pvals, by = "contrast") %>%
+    mutate(
+      p_value = c(
+        mean(boot_contrasts[, "diff_1v2"] <= 0),
+        mean(boot_contrasts[, "diff_1v3"] <= 0),
+        mean(boot_contrasts[, "diff_2v3"] <= 0)
+      ),
+      contrast = paste0(contrast, " | informed, immunity linking N, ED visits ", ed_label_str)
+    )
+  
+  # Store in the list
+  all_results[[as.character(ed_val)]] <- iteration_result
 }
-results <- bind_rows(
-  summarise_contrast(boot_contrasts[, "diff_1v2"]) %>% mutate(contrast = "SIR-1S / SIR-2S"),
-  summarise_contrast(boot_contrasts[, "diff_1v3"]) %>% mutate(contrast = "SIR-1S / SIR-3S"),
-  summarise_contrast(boot_contrasts[, "diff_2v3"]) %>% mutate(contrast = "SIR-2S / SIR-3S")
-)
 
-# compute p values
-pvals <- tibble(
-  contrast = c("SIR-1S / SIR-2S", "SIR-1S / SIR-3S", "SIR-2S / SIR-3S"),
-  p_value = c(
-    mean(boot_contrasts[, "diff_1v2"] <= 0),
-    mean(boot_contrasts[, "diff_1v3"] <= 0),
-    mean(boot_contrasts[, "diff_2v3"] <= 0)
+# Bind all iterations into a single master tibble
+res <- bind_rows(all_results)
+
+# merge with first bootstrap
+result <- bind_rows(result, res)
+
+# round 
+result <- result %>%
+  # drop the log columns and keep only what we need
+  select(-log_ratio, -lower_log, -upper_log) %>%
+  # apply specific rounding rules
+  mutate(
+    across(c(diff_percent, lower, upper), ~ round(., 1)),
+    p_value = round(p_value, 3)
   )
-)
-left_join(results, pvals, by = "contrast")
 
+# view the adjusted tibble
+write_csv(result, file.path(script_dir, "results/sequential_bootstrap_results_table_1.csv"))
 
 ########################################
 ## Prepare the data for an LMER model ##
@@ -498,7 +567,7 @@ summary(m_additive)
 plot(fitted(m_additive), resid(m_additive))
 
 # open figure
-pdf(file.path(script_dir,"qqplots_lmer_diagnostics.pdf"), width = 10, height = 5)
+pdf(file.path(script_dir,"results/qqplots_lmer_diagnostics.pdf"), width = 10, height = 5)
 par(mfrow = c(1, 2))
 
 # set scaling factors

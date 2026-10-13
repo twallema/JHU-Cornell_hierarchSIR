@@ -1,0 +1,11 @@
+diff_percent,lower,upper,p_value,contrast
+-21,-27.3,-14.4,0,informed vs. uniformed
+3.2,0.2,6.4,0.017,immunity chaining Y/N | informed
+-5.2,-7.8,-2.6,0,"ED visits Y/N | informed, immunity linking N"
+-2.4,-5.3,0.4,0.05,"ED visits Y/N | informed, immunity linking Y"
+8,2.3,14.2,0.003,"SIR-1S / SIR-2S | informed, immunity linking N, ED visits Y"
+6.7,1.4,12.7,0.006,"SIR-1S / SIR-3S | informed, immunity linking N, ED visits Y"
+-1.3,-5.5,3.1,0.717,"SIR-2S / SIR-3S | informed, immunity linking N, ED visits Y"
+9.6,3.5,16.3,0,"SIR-1S / SIR-2S | informed, immunity linking N, ED visits N"
+10.9,4,18.5,0.001,"SIR-1S / SIR-3S | informed, immunity linking N, ED visits N"
+1.3,-4.8,7.2,0.334,"SIR-2S / SIR-3S | informed, immunity linking N, ED visits N"
