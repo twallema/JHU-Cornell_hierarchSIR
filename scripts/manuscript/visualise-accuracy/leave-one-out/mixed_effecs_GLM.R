@@ -31,6 +31,9 @@ get_script_dir <- function() {
 script_dir <- get_script_dir()
 df <- read_csv(file.path(script_dir, "accuracy.csv"))
 
+# df[!df$season == "2014-2015", ]
+
+
 ######################################
 ## Bootstrap geometric mean rel WIS ##
 ######################################
@@ -479,6 +482,7 @@ m_additive <- lmer(
     model +
     immunity_linking + 
     ED_visits + 
+    ED_visits * model + 
     (1 | reference_date), 
   data = df_filtered,
   REML = TRUE
