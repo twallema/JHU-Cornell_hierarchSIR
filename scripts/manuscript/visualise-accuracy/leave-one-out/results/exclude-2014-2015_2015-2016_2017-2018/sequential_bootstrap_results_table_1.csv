@@ -1,0 +1,11 @@
+excluded_seasons,N_excluded_seasons,diff_percent,lower,upper,p_value,contrast
+2014-2015_2015-2016_2017-2018,3,-28.1,-33.8,-21.9,0,informed vs. uniformed
+2014-2015_2015-2016_2017-2018,3,4,0.3,8,0.018,immunity chaining Y/N | informed
+2014-2015_2015-2016_2017-2018,3,-5.1,-8.1,-2,0.001,"ED visits Y/N | informed, immunity linking N"
+2014-2015_2015-2016_2017-2018,3,-2.1,-5.5,1.4,0.117,"ED visits Y/N | informed, immunity linking Y"
+2014-2015_2015-2016_2017-2018,3,-2.9,-8.1,2.7,0.849,"SIR-1S / SIR-2S | informed, immunity linking N, ED visits Y"
+2014-2015_2015-2016_2017-2018,3,-3.3,-7.1,0.5,0.954,"SIR-1S / SIR-3S | informed, immunity linking N, ED visits Y"
+2014-2015_2015-2016_2017-2018,3,-0.4,-6.1,5.2,0.55,"SIR-2S / SIR-3S | informed, immunity linking N, ED visits Y"
+2014-2015_2015-2016_2017-2018,3,-0.4,-5.6,5.1,0.562,"SIR-1S / SIR-2S | informed, immunity linking N, ED visits N"
+2014-2015_2015-2016_2017-2018,3,-1.2,-7.3,5.1,0.642,"SIR-1S / SIR-3S | informed, immunity linking N, ED visits N"
+2014-2015_2015-2016_2017-2018,3,-0.8,-8.4,7,0.573,"SIR-2S / SIR-3S | informed, immunity linking N, ED visits N"

@@ -28,6 +28,18 @@ df <- read_csv(file.path(script_dir, "results/table_1_sensitivity.csv"))
 # Not included in Table 1
 df <- df[!df$contrast == "ED visits Y/N | informed, immunity linking Y", ]
 
+# (0, 1) --> only exclude 1 season + comment horizon line below
+# (0, 2) --> exclude 2 seasons + uncomment horizon line below
+# (0, 3) --> exclude 3 seasons + uncomment horizon line below
+df <- df[df$N_excluded_seasons %in%  c(0, 5), ]
+#df <- df[!df$N_excluded_seasons == 1, ]
+
+# Comment this line to show the horizons panel
+df <- df[df$included_horizon == "0,1,2,3", ]
+
+# Remove helper column
+df <- subset(df, select = -N_excluded_seasons)
+
 #################
 ## Format data ##
 #################
@@ -35,13 +47,13 @@ df <- df[!df$contrast == "ED visits Y/N | informed, immunity linking Y", ]
 plot_data <- df %>%
   mutate(
     included_horizon = as.character(included_horizon),
-    excluded_season = as.character(excluded_season),
+    excluded_seasons = as.character(excluded_seasons),
     
     # Label the type of sensitivity analysis
     analysis_type = case_when(
-      !is.na(excluded_season) & excluded_season != "None" ~
+      !is.na(excluded_seasons) & excluded_seasons != "none" ~
         "Season omitted",
-      !is.na(included_horizon) & included_horizon != "None" ~
+      !is.na(included_horizon) & included_horizon != "0,1,2,3" ~
         "Forecast horizon included",
       TRUE ~ "Original"
     ),
@@ -49,7 +61,7 @@ plot_data <- df %>%
     analysis_label = case_when(
       analysis_type == "Original" ~ "All seasons, all horizons",
       analysis_type == "Season omitted" ~
-        paste("Omit", excluded_season),
+        excluded_seasons,
       included_horizon %in% c("0,1,2", "0, 1, 2") ~
         "Horizons 0–2",
       included_horizon == "0" ~ "Horizon 0",
@@ -80,8 +92,8 @@ plot_data <- df %>%
 # Get the default-analysis reference value
 reference_value <- plot_data %>%
   filter(
-    included_horizon == "None",
-    excluded_season == "None"
+    included_horizon == "none",
+    excluded_seasons == "none"
   ) %>%
   pull(diff_percent)
 
@@ -118,10 +130,9 @@ plot_data <- plot_data %>%
 # Order season-omission labels chronologically
 season_levels <- plot_data %>%
   filter(analysis_type == "Season omitted") %>%
-  distinct(excluded_season) %>%
-  arrange(excluded_season) %>%
-  pull(excluded_season) %>%
-  paste("Omit", .)
+  distinct(excluded_seasons) %>%
+  arrange(excluded_seasons) %>%
+  pull(excluded_seasons)
 
 # Explicit ordering for horizon analyses.
 # The first factor level appears at the bottom of the y-axis.
@@ -262,7 +273,7 @@ make_sensitivity_plot <- function(data, ed_condition, ed_condition_alt) {
         ),
         analysis_type = c(
           "Original" = "Original",
-          "Season omitted" = "Leave-one-season-out",
+          "Season omitted" = "Season(s) left out",
           "Forecast horizon" = "Alternative horizons"
         )
       )
@@ -333,4 +344,3 @@ ggsave(
   height = 11.69/2,
   units = "in"
 )
-
