@@ -8,8 +8,9 @@ library(performance)
 library(purrr)
 library(glue)
 
-baseline <- 'drift'
-if (baseline == 'nodrift') {baseline_label <- 'sGRW'} else {baseline_label <- 'nsGRW'}
+baseline <- 'stationary'
+if (baseline == 'stationary') {baseline_label <- 'sGRW'} else {baseline_label <- 'nsGRW'}
+if (baseline == 'stationary') {ylims <- c(0.3, 1.0)} else {ylims <- c(0.4, 1.35)}
 
 ##################################################
 ## Set working directory and load accuracy data ##
@@ -53,24 +54,23 @@ df <- data %>%
 ## Paired bootstrap of geometric mean ##
 ########################################
 
-# compute geometric mean
-gmean <- function(x) {
-  exp(mean(log(x), na.rm = TRUE))
-}
-
-# take one paired bootstrap sample
+# define a bootstrap function
 bootstrap_gm_once <- function(df) {
   # sample reference_date clusters with replacement
   ref_dates <- unique(df$reference_date)
   sampled_refs <- sample(ref_dates, size = length(ref_dates), replace = TRUE)
   # rebuild bootstrap dataset
   boot_df <- purrr::map_dfr(sampled_refs, ~ df[df$reference_date == .x, ])
-  # compute geometric means
+  # compute log geometric means of absolute WIS and baseline
   boot_df %>%
     group_by(model, ED, season, training_horizon) %>%
     summarise(
-      gm_rel_wis = gmean(.data[[paste0("relative_WIS_",baseline)]]),
+      log_gm_model = mean(log(WIS), na.rm = TRUE),
+      log_gm_base  = mean(log(.data[[paste0("WIS_GRW_", baseline)]]), na.rm = TRUE),
       .groups = "drop"
+    ) %>%
+    mutate(
+      gm_rel_wis = exp(log_gm_model - log_gm_base)
     )
 }
 
@@ -130,7 +130,7 @@ p <- ggplot(boot_summary) +
   
   scale_y_continuous(
     name = glue("Rel. WIS ({baseline_label})"),
-    limits = c(0.45, 1.4)
+    limits = ylims
   ) +
   
   scale_x_continuous(
@@ -158,7 +158,15 @@ ggsave(
 ## Define the model ##
 ######################
 
-nlme_formula <- log_rel_wis ~
+# model the log WIS
+df$log_WIS <- log(df$WIS)
+
+# compute baseline model's mean log WIS
+mean(log(df$WIS_GRW_nonstationary))
+mean(log(df$WIS_GRW_stationary))
+
+# learning equation  
+nlme_formula <- log_WIS ~
   mu +
   exp(Delta) * exp(-exp(kappa) * training_horizon)
 
@@ -168,7 +176,6 @@ fixed_effects <- list(
   Delta ~ 1 + model + season + ED, # season-specific asymptote
   kappa ~ 0 + model + ED  # shared learning rate per model
 )
-
 random_effects <- pdDiag(mu ~ 1)
 
 start_vals <- c(
@@ -239,13 +246,30 @@ plot(fitted(m1), resid(m1))
 pdf(file.path(script_dir,"qqplots_nlme_diagnostics.pdf"), width = 10, height = 5)
 par(mfrow = c(1, 2))
 
+# set scaling factors
+title_cex <- 1.5      # main titles
+axis_cex  <- 2    # tick labels
+label_cex <- 2.5    # axis labels (if you add them)
+
 # verify normality of residuals
-qqnorm(resid(m1),  main = "Residuals")
+qqnorm(
+  resid(m1),
+  main = "Residuals",
+  cex.main = title_cex,
+  cex.lab  = label_cex,
+  cex.axis = axis_cex
+)
 qqline(resid(m1))
 
-# do the random effects satisfy the assumption of normality?
+# random effects normality
 re <- ranef(m1)
-qqnorm(re[, 1], main = "Random Intercepts")
+qqnorm(
+  re[, 1],
+  main = "Random Intercepts",
+  cex.main = title_cex,
+  cex.lab  = label_cex,
+  cex.axis = axis_cex
+)
 qqline(re[, 1])
 
 dev.off()
@@ -264,6 +288,7 @@ Delta_bar <- sapply(levels(df$model), function(m) {
     beta[paste0("Delta.model", m, ":season2024-2025")]
   ))
 })
+
 
 #####################
 ## Goodness-of-fit ##
@@ -290,10 +315,10 @@ pred_grid <- expand.grid(
     season = factor(season, levels = season_levels)
   )
 
-# reconstruct model prediction
+# reconstruct model prediction (log WIS → WIS)
 pred_grid <- pred_grid %>%
   mutate(
-    ## baseline mean
+    ## baseline mean (on log scale!)
     mu =
       beta["mu.(Intercept)"] +
       ifelse(season == "2023-2024", beta["mu.season2023-2024"], 0) +
@@ -302,7 +327,7 @@ pred_grid <- pred_grid %>%
       ifelse(model == "SIR-3S", beta["mu.modelSIR-3S"], 0) +
       beta["mu.ED"] * ED_num,
     
-    ## season × model learning amplitude
+    ## learning amplitude
     Delta =
       beta["Delta.(Intercept)"] + 
       ifelse(season == "2023-2024", beta["Delta.season2023-2024"], 0) +
@@ -311,56 +336,72 @@ pred_grid <- pred_grid %>%
       ifelse(model == "SIR-3S", beta["Delta.modelSIR-3S"], 0) +
       beta["Delta.ED"] * ED_num,
     
-    ## model-specific learning rate + ED shift
+    ## learning rate
     kappa =
       case_when(
         model == "SIR-1S" ~ beta["kappa.modelSIR-1S"],
         model == "SIR-2S" ~ beta["kappa.modelSIR-2S"],
         model == "SIR-3S" ~ beta["kappa.modelSIR-3S"]
       ) +
-      #ifelse(season == "2023-2024", beta["kappa.season2023-2024"], 0) +
-      #ifelse(season == "2024-2025", beta["kappa.season2024-2025"], 0) +
       beta["kappa.ED"] * ED_num,
     
-    log_rel_wis_hat = mu + exp(Delta) * exp(-exp(kappa) * training_horizon),
-    rel_wis_hat     = exp(log_rel_wis_hat)
+    ## predicted log WIS and WIS
+    log_WIS_hat = mu + exp(Delta) * exp(-exp(kappa) * training_horizon),
+    WIS_hat     = exp(log_WIS_hat)
   )
 
-# observed geometric means
+# Observed geometric means
 obs_gm <- df %>%
   mutate(
     ED = factor(ED, levels = ED_levels, labels = ED_labels)
   ) %>%
   group_by(training_horizon, model, season, ED) %>%
   summarise(
-    gm_rel_wis = exp(mean(log( .data[[paste0("relative_WIS_", baseline)]]), na.rm = TRUE)),
+    gm_model = exp(mean(log(WIS), na.rm = TRUE)),
+    gm_base  = exp(mean(log(.data[[paste0("WIS_GRW_", baseline)]]), na.rm = TRUE)),
+    gm_rel_wis = gm_model / gm_base,
     .groups = "drop"
   )
 
-# predicted geometric means (already deterministic, but kept symmetric)
+# Predicted geometric means
 pred_gm <- pred_grid %>%
   group_by(training_horizon, model, season, ED) %>%
   summarise(
-    gm_rel_wis_hat = exp(mean(log(rel_wis_hat))),
+    gm_model_hat = exp(mean(log(WIS_hat))),
     .groups = "drop"
   )
 
-# plot
+# Baseline geometric mean (from data)
+baseline_gm <- df %>%
+  group_by(training_horizon, season) %>%
+  summarise(
+    gm_base = exp(mean(log(.data[[paste0("WIS_GRW_", baseline)]]), na.rm = TRUE)),
+    .groups = "drop"
+  )
+
+# Combine predicted with baseline
+pred_gm <- pred_gm %>%
+  left_join(baseline_gm, by = c("training_horizon", "season")) %>%
+  mutate(
+    gm_rel_wis_hat = gm_model_hat / gm_base
+  )
+
+# Plot
 p <- ggplot() +
   geom_point(
     data = obs_gm,
     aes(x = training_horizon, y = gm_rel_wis, color = model, shape = model),
-    size = 1.5,
+    size = 1.5
   ) +
   geom_line(
     data = pred_gm,
     aes(x = training_horizon, y = gm_rel_wis_hat, color = model),
-    linewidth = 0.4,
+    linewidth = 0.4
   ) +
   facet_grid(ED ~ season) +
   scale_y_continuous(
     name = glue("Rel. WIS ({baseline_label})"),
-    limits = c(0.45, 1.4)
+    limits = ylims
   ) +
   scale_x_continuous(
     name = "Number of training seasons"
@@ -375,6 +416,7 @@ p <- ggplot() +
     strip.background = element_rect(fill = "grey95"),
     panel.grid.minor = element_blank()
   )
+
 ggsave(
   filename = file.path(script_dir, glue("training_model_{baseline_label}.pdf")),
   plot = p,
@@ -382,3 +424,28 @@ ggsave(
   height = 11.7/3,
   units = "in"
 )
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
